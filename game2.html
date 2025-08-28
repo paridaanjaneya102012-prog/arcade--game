@@ -1,0 +1,151 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <title>Offline Arcade — Single File PWA + Games</title>
+  <meta name="theme-color" content="#0f1220" />
+  <style>
+    /* same styling as before (kept concise) */
+    :root{--bg:#0f1220;--panel:#161a2b;--accent:#7c5cff;--muted:#aab1c6;--text:#e8ecf8}
+    *{box-sizing:border-box}html,body{height:100%}body{margin:0;font-family:system-ui,Segoe UI,Roboto;display:grid;grid-template-columns:280px 1fr;grid-template-rows:auto 1fr;min-height:100vh;background:radial-gradient(1000px 600px at 10% -10%,#1a1f39,transparent),radial-gradient(800px 500px at 110% 10%,#1a1f39,transparent),var(--bg);color:var(--text)}
+    header{grid-column:1/-1;padding:14px 18px;display:flex;gap:12px;align-items:center;border-bottom:1px solid #242947;background:#0f1324a8}
+    aside{padding:16px;border-right:1px solid #242947;background:linear-gradient(180deg,#0f1324,#0c1020);overflow:auto}
+    main{padding:16px}
+    .card{background:#0f1326;border:1px solid #242947;border-radius:14px;padding:12px;height:calc(100vh-96px);display:grid;grid-template-rows:auto 1fr}
+    .games{display:grid;gap:6px}
+    .game-btn{display:flex;justify-content:space-between;padding:10px;border-radius:10px;background:var(--panel);border:1px solid transparent}
+    canvas{image-rendering:pixelated;background:#071024;border-radius:8px}
+    .footer{font-size:12px;color:var(--muted);margin-top:8px}
+    details pre{white-space:pre-wrap}
+  </style>
+</head>
+<body>
+  <header>
+    <h1>Offline Arcade — Single File PWA</h1>
+    <span style="background:#1f2442;padding:6px 10px;border-radius:999px;font-size:12px">Offline & Installable</span>
+  </header>
+
+  <aside>
+    <input id="filter" placeholder="Search games… (Flappy, Minesweeper, Memory)" style="width:100%;padding:8px;border-radius:8px;border:1px solid #2a315a;background:#0c1020;color:var(--text);margin-bottom:10px">
+    <div id="gameList" class="games"></div>
+    <details style="margin-top:12px"><summary>How to pack as Android APK (quick)</summary>
+      <ol>
+        <li>Option A — Trusted Web Activity (recommended): Use <code>bubblewrap</code> to wrap the PWA (fast, modern).</li>
+        <li>Option B — Cordova / Capacitor: Wrap the single HTML in a WebView and build APK.</li>
+        <li>Instructions bundled below in the "Packaging" section of this file.</li>
+      </ol>
+    </details>
+    <div class="footer">High scores: saved locally. To add games: copy the <code>TemplateGame</code> class and register in <code>GAMES_REGISTRY</code>.</div>
+  </aside>
+
+  <main>
+    <div class="card">
+      <div style="display:flex;gap:10px;align-items:center">
+        <button id="btnStart">Start</button>
+        <button id="btnPause">Pause</button>
+        <button id="btnReset">Reset</button>
+        <span id="status" style="background:#1c2041;padding:6px 10px;border-radius:999px">Select a game</span>
+        <span id="hi" style="background:#1c2041;padding:6px 10px;border-radius:999px">Hi‑Score: —</span>
+      </div>
+      <div style="display:grid;align-items:center;justify-items:center">
+        <canvas id="screen" width="900" height="600"></canvas>
+        <div style="font-size:12px;color:var(--muted);margin-top:8px">Tip: Arrow keys/WASD + Space/Enter. Installable via browser menu.</div>
+      </div>
+    </div>
+  </main>
+
+  <script>
+  // ---------- utilities ----------
+  const clamp=(n,a,b)=>Math.max(a,Math.min(b,n)); const rand=(a,b)=>Math.floor(Math.random()*(b-a+1))+a; const now=()=>performance.now();
+  const storage={get:(k,d)=>{try{return JSON.parse(localStorage.getItem(k))??d}catch{return d}}, set:(k,v)=>localStorage.setItem(k,JSON.stringify(v))}
+
+  // ---------- base ----------
+  class BaseGame{constructor(ctx,w,h){this.ctx=ctx;this.w=w;this.h=h;this.running=false;this.score=0;this.hiKey='hi_'+this.constructor.id;this.hiscore=storage.get(this.hiKey,0)}init(){}start(){this.running=true}pause(){this.running=false}reset(){this.init()}destroy(){}update(dt){}drawHUD(){const c=this.ctx;c.fillStyle='#aab1c6';c.font='14px system-ui';c.fillText(`Score: ${this.score}`,10,20)}keydown(e){}keyup(e){}click(x,y){}saveScore(){if(this.score>this.hiscore){this.hiscore=this.score;storage.set(this.hiKey,this.hiscore)}}}
+
+  // ---------- Snake (existing, slightly trimmed) ----------
+  class Snake extends BaseGame{static id='snake';static title='Snake';static sub='Classic';init(){this.grid=24;this.acc={x:1,y:0};const cx=Math.floor(this.w/(this.grid*2)),cy=Math.floor(this.h/(this.grid*2));this.body=[{x:cx,y:cy},{x:cx-1,y:cy},{x:cx-2,y:cy}];this.food=this.spawn();this.timer=0;this.speed=8;this.score=0}spawn(){return {x:rand(1,Math.floor(this.w/this.grid)-2),y:rand(1,Math.floor(this.h/this.grid)-2)}}update(dt){if(!this.running) return;this.timer+=dt;const step=1/this.speed;if(this.timer<step) return;this.timer=0;this.dir=this.acc;const head={x:this.body[0].x+this.dir.x,y:this.body[0].y+this.dir.y};if(head.x<0||head.y<0||head.x>=Math.floor(this.w/this.grid)||head.y>=Math.floor(this.h/this.grid)){this.pause();return}if(this.body.some((s,i)=>i&&s.x===head.x&&s.y===head.y)){this.pause();return}this.body.unshift(head);if(head.x===this.food.x&&head.y===this.food.y){this.score++;this.food=this.spawn();this.speed=Math.min(20,this.speed+0.2);this.saveScore()}else this.body.pop();const c=this.ctx;c.clearRect(0,0,this.w,this.h);c.fillStyle='#071024';c.fillRect(0,0,this.w,this.h);c.fillStyle='#7c5cff';this.body.forEach(s=>c.fillRect(s.x*this.grid,s.y*this.grid,this.grid-1,this.grid-1));c.fillStyle='#00c389';c.fillRect(this.food.x*this.grid,this.food.y*this.grid,this.grid-1,this.grid-1);this.drawHUD()}keydown(e){const k=e.key.toLowerCase();const m={arrowup:{x:0,y:-1},w:{x:0,y:-1},arrowdown:{x:0,y:1},s:{x:0,y:1},arrowleft:{x:-1,y:0},a:{x:-1,y:0},arrowright:{x:1,y:0},d:{x:1,y:0}};if(m[k]){const nv=m[k];if(nv.x!==-this.dir.x||nv.y!==-this.dir.y) this.acc=nv}}
+  }
+
+  // ---------- 2048 (existing) ----------
+  class G2048 extends BaseGame{static id='g2048';static title='2048';static sub='Merge tiles';init(){this.n=4;this.grid=[...Array(this.n)].map(()=>Array(this.n).fill(0));this.score=0;this.add();this.add();this.render()}add(){const empty=[];for(let r=0;r<this.n;r++)for(let c=0;c<this.n;c++)if(!this.grid[r][c]) empty.push([r,c]);if(empty.length){const [r,c]=empty[rand(0,empty.length-1)];this.grid[r][c]=Math.random()<0.9?2:4}}compress(row){const a=row.filter(Boolean);for(let i=0;i<a.length-1;i++){if(a[i]===a[i+1]){a[i]*=2;this.score+=a[i];a.splice(i+1,1)}}while(a.length<this.n) a.push(0);return a}rotate(t){const n=this.n;const r=[...Array(n)].map(()=>Array(n).fill(0));for(let i=0;i<n;i++)for(let j=0;j<n;j++)r[j][n-1-i]=t[i][j];return r}move(dir){let g=this.grid;for(let i=0;i<dir;i++)g=this.rotate(g);let changed=false;const out=[];for(let r of g){const comp=this.compress(r);if(comp.some((v,i)=>v!==r[i])) changed=true;out.push(comp)}for(let i=0;i<(4-dir)%4;i++) out=this.rotate(out);if(changed){this.grid=out;this.add();this.render();this.saveScore()}if(!this.movesLeft()) this.pause()}movesLeft(){const g=this.grid,n=this.n;for(let r=0;r<n;r++)for(let c=0;c<n;c++){if(!g[r][c]) return true;if(r<n-1&&g[r][c]===g[r+1][c]) return true;if(c<n-1&&g[r][c]===g[r][c+1]) return true}return false}keydown(e){const k=e.key.toLowerCase();if(k==='arrowleft'||k==='a') this.move(0);if(k==='arrowup'||k==='w') this.move(1);if(k==='arrowright'||k==='d') this.move(2);if(k==='arrowdown'||k==='s') this.move(3)}render(){const c=this.ctx;c.clearRect(0,0,this.w,this.h);const pad=20;const size=Math.min(this.w,this.h)-pad*2;const n=this.n;const cell=Math.floor((size-(n+1)*10)/n);const x0=(this.w-size)/2;const y0=(this.h-size)/2;c.fillStyle='#071024';c.fillRect(x0,y0,size,size);c.font='bold 26px system-ui';c.textAlign='center';c.textBaseline='middle';for(let r=0;r<n;r++)for(let col=0;col<n;col++){const x=x0+10+col*(cell+10),y=y0+10+r*(cell+10);c.fillStyle='#192040';c.fillRect(x,y,cell,cell);const v=this.grid[r][col];if(v){c.fillStyle='#e8ecf8';c.fillText(v,x+cell/2,y+cell/2)}}this.drawHUD()}}
+
+  // ---------- Pong (existing) ----------
+  class Pong extends BaseGame{static id='pong';static title='Pong';static sub='1P vs AI';init(){this.ball={x:this.w/2,y:this.h/2,vx:rand(120,180)*(Math.random()<0.5?-1:1),vy:rand(-140,140)};this.pw=12;this.ph=80;this.p1={y:this.h/2-this.ph/2};this.p2={y:this.h/2-this.ph/2};this.score=0;this.ai=0.18}update(dt){if(!this.running) return;const c=this.ctx;c.clearRect(0,0,this.w,this.h);c.fillStyle='#071024';c.fillRect(0,0,this.w,this.h);this.ball.x+=this.ball.vx*dt;this.ball.y+=this.ball.vy*dt;if(this.ball.y<0||this.ball.y>this.h) this.ball.vy*=-1;const hit=(px,py)=> this.ball.x>px&&this.ball.x<px+this.pw && this.ball.y>py&&this.ball.y<py+this.ph;if(this.ball.vx<0 && hit(20,this.p1.y)){this.ball.vx*=-1.05;this.ball.vy+=(this.ball.y-(this.p1.y+this.ph/2))*3;this.score++;this.saveScore()}if(this.ball.vx>0 && hit(this.w-20-this.pw,this.p2.y)){this.ball.vx*=-1.02}const target=this.ball.y-this.ph/2;this.p2.y += (target-this.p2.y)*this.ai;if(this.ball.x<0||this.ball.x>this.w){this.pause()}c.fillStyle='#7c5cff';c.fillRect(20,this.p1.y,this.pw,this.ph);c.fillRect(this.w-20-this.pw,this.p2.y,this.pw,this.ph);c.beginPath();c.arc(this.ball.x,this.ball.y,6,0,Math.PI*2);c.fill();this.drawHUD()}keydown(e){const k=e.key.toLowerCase();if(k==='arrowup'||k==='w') this.p1.y-=24;if(k==='arrowdown'||k==='s') this.p1.y+=24;this.p1.y=clamp(this.p1.y,0,this.h-this.ph)} }
+
+  // ---------- Tic Tac Toe (existing) ----------
+  class TTT extends BaseGame{static id='ttt';static title='Tic‑Tac‑Toe';static sub='1P vs AI';init(){this.board=Array(9).fill('');this.turn='X';this.score=0;this.render()}winner(){const w=[[0,1,2],[3,4,5],[6,7,8],[0,3,6],[1,4,7],[2,5,8],[0,4,8],[2,4,6]];for(const [a,b,c] of w) if(this.board[a]&&this.board[a]===this.board[b]&&this.board[a]===this.board[c]) return this.board[a]; if(this.board.every(v=>v)) return 'D'; return null}click(x,y){const size=Math.min(this.w,this.h)*0.8;const x0=(this.w-size)/2;const y0=(this.h-size)/2;const cell=size/3;const cX=Math.floor((x-x0)/cell);const cY=Math.floor((y-y0)/cell);const i=cY*3+cX;if(cX<0||cX>2||cY<0||cY>2) return;if(!this.board[i]&&this.turn==='X'){this.board[i]='X';this.turn='O';this.render();setTimeout(()=>this.aiMove(),80)}}aiMove(){const b=this.board;const lines=[[0,1,2],[3,4,5],[6,7,8],[0,3,6],[1,4,7],[2,5,8],[0,4,8],[2,4,6]];const pick=(mark)=>{for(const [a,b2,c] of lines){const arr=[b[a],b[b2],b[c]];if(arr.filter(v=>v===mark).length===2 && arr.includes('')) return [a,b2,c][arr.indexOf('')]}return-1};let move=pick('O');if(move<0) move=pick('X');if(move<0){const empty=b.map((v,i)=>v?'':i).filter(v=>v!=='');move=empty.length?empty[rand(0,empty.length-1)]:-1}if(move>=0){b[move]='O';this.turn='X';this.render()}}render(){const c=this.ctx;c.clearRect(0,0,this.w,this.h);const size=Math.min(this.w,this.h)*0.8;const x0=(this.w-size)/2;const y0=(this.h-size)/2;const cell=size/3;c.strokeStyle='#2a315a';c.lineWidth=4;for(let i=1;i<3;i++){c.beginPath();c.moveTo(x0+i*cell,y0);c.lineTo(x0+i*cell,y0+size);c.moveTo(x0,y0+i*cell);c.lineTo(x0+size,y0+i*cell);c.stroke()}const drawX=(x,y)=>{c.strokeStyle='#7c5cff';c.beginPath();c.moveTo(x+16,y+16);c.lineTo(x+cell-16,y+cell-16);c.moveTo(x+cell-16,y+16);c.lineTo(x+16,y+cell-16);c.stroke()};const drawO=(x,y)=>{c.strokeStyle='#00c389';c.beginPath();c.arc(x+cell/2,y+cell/2,cell/2-18,0,Math.PI*2);c.stroke()};for(let i=0;i<9;i++){const x=x0+(i%3)*cell;const y=y0+Math.floor(i/3)*cell;if(this.board[i]==='X') drawX(x,y);if(this.board[i]==='O') drawO(x,y)}const w=this.winner();if(w){this.pause();c.fillStyle=w==='D'?'#aab1c6':(w==='X'?'#00c389':'#ff5c7a');c.font='bold 24px system-ui';c.textAlign='center';c.fillText(w==='D'?'Draw!':`${w} wins!`,this.w/2,y0+size+36);if(w==='X'){this.score++;this.saveScore()}}this.drawHUD()}}
+
+  // ---------- NEW: Flappy ----------
+  class Flappy extends BaseGame{static id='flappy';static title='Flappy Bird (tiny)';static sub='Tap to flap';init(){this.b={x:120,y:this.h/2,vy:0};this.pipes=[];this.timer=0;this.score=0;this.gravity=700;this.gap=140;this.spawnRate=1.6}update(dt){if(!this.running) return;this.timer+=dt;this.b.vy+=this.gravity*dt;this.b.y+=this.b.vy*dt; if(this.timer>this.spawnRate){this.timer=0;const y=rand(80,this.h-140);this.pipes.push({x:this.w,y});}for(let p of this.pipes){p.x-=220*dt}if(this.pipes.length&&this.pipes[0].x<-80) this.pipes.shift();const c=this.ctx;c.clearRect(0,0,this.w,this.h);c.fillStyle='#071024';c.fillRect(0,0,this.w,this.h);c.fillStyle='#7c5cff';c.beginPath();c.arc(this.b.x,this.b.y,12,0,Math.PI*2);c.fill();c.fillStyle='#00c389';for(let p of this.pipes){c.fillRect(p.x,0,48,p.y-this.gap/2);c.fillRect(p.x,p.y+this.gap/2,48,this.h)}// collisions
+    if(this.b.y<0||this.b.y>this.h) this.pause(); for(let p of this.pipes){ if(this.b.x+12>p.x && this.b.x-12<p.x+48){ if(this.b.y-12<p.y-this.gap/2 || this.b.y+12>p.y+this.gap/2) this.pause(); } if(p.x+48<this.b.x && !p.scored){ this.score++; p.scored=true; this.saveScore(); } }
+    this.drawHUD()}keydown(e){if(e.key===' '||e.key==='Spacebar') this.b.vy=-260}click(){this.b.vy=-260}}
+
+  // ---------- NEW: Breakout (simple) ----------
+  class Breakout extends BaseGame{static id='breakout';static title='Breakout';static sub='Bounce & break bricks';init(){this.pw=120;this.ph=12;this.px=(this.w-this.pw)/2;this.ball={x:this.w/2,y:this.h-80,vx:220,vy:-220,r:8};this.bricks=[];this.rows=5;this.cols=9;this.score=0;const bw= (this.w-100)/this.cols; for(let r=0;r<this.rows;r++){for(let c=0;c<this.cols;c++){this.bricks.push({x:50+c*bw,y:60+r*28,w:Math.floor(bw-6),h:20,alive:true})}}}
+    update(dt){if(!this.running) return;const c=this.ctx;c.clearRect(0,0,this.w,this.h);c.fillStyle='#071024';c.fillRect(0,0,this.w,this.h);this.ball.x+=this.ball.vx*dt;this.ball.y+=this.ball.vy*dt;if(this.ball.x<0||this.ball.x>this.w) this.ball.vx*=-1;if(this.ball.y<0)this.ball.vy*=-1;if(this.ball.y>this.h){this.pause()}if(this.ball.y+this.ball.r>this.h-60 && this.ball.x>this.px && this.ball.x<this.px+this.pw){this.ball.vy*=-1}for(let b of this.bricks) if(b.alive && this.ball.x>b.x && this.ball.x<b.x+b.w && this.ball.y>b.y && this.ball.y<b.y+b.h){ b.alive=false; this.ball.vy*=-1; this.score++; this.saveScore() }
+    c.fillStyle='#7c5cff';c.fillRect(this.px,this.h-60,this.pw,this.ph);c.beginPath();c.arc(this.ball.x,this.ball.y,this.ball.r,0,Math.PI*2);c.fill();c.fillStyle='#00c389';for(let b of this.bricks) if(b.alive) c.fillRect(b.x,b.y,b.w,b.h);this.drawHUD()}keydown(e){const k=e.key.toLowerCase();if(k==='arrowleft'||k==='a') this.px-=40;if(k==='arrowright'||k==='d') this.px+=40;this.px=clamp(this.px,0,this.w-this.pw)}click(x){this.px=x- this.pw/2}}
+
+  // ---------- NEW: Memory / Concentration ----------
+  class Memory extends BaseGame{static id='memory';static title='Memory';static sub='Match pairs';init(){this.n=4;this.grid=[];this.cards=[];this.size=Math.min(this.w,this.h)*0.7;const total=this.n*this.n;for(let i=0;i<total/2;i++){this.cards.push(i);this.cards.push(i)} // shuffle
+    for(let i=this.cards.length-1;i>0;i--){const j=rand(0,i);[this.cards[i],this.cards[j]]=[this.cards[j],this.cards[i]]}
+    this.revealed=[];this.matched=new Set();this.score=0}
+    click(x,y){const s=this.size;const x0=(this.w-s)/2;const y0=(this.h-s)/2;const cell=s/this.n;const cx=Math.floor((x-x0)/cell);const cy=Math.floor((y-y0)/cell);if(cx<0||cy<0||cx>=this.n||cy>=this.n) return;const idx=cy*this.n+cx;if(this.matched.has(idx)) return; if(this.revealed.includes(idx)) return; this.revealed.push(idx); if(this.revealed.length===2){const [a,b]=this.revealed; if(this.cards[a]===this.cards[b]){this.matched.add(a);this.matched.add(b);this.score++;this.saveScore()} setTimeout(()=>this.revealed=[],700)}this.render()}
+    render(){const c=this.ctx; c.clearRect(0,0,this.w,this.h); c.fillStyle='#071024'; c.fillRect(0,0,this.w,this.h); const s=this.size; const x0=(this.w-s)/2; const y0=(this.h-s)/2; const cell=s/this.n; c.font='20px system-ui'; c.textAlign='center'; c.textBaseline='middle'; for(let r=0;r<this.n;r++) for(let col=0;col<this.n;col++){const i=r*this.n+col;const x=x0+col*cell,y=y0+r*cell; c.fillStyle=this.revealed.includes(i)||this.matched.has(i)?'#192040':'#142033'; c.fillRect(x+6,y+6,cell-12,cell-12); if(this.revealed.includes(i)||this.matched.has(i)){ c.fillStyle='#e8ecf8'; c.fillText(this.cards[i], x+cell/2, y+cell/2) } } this.drawHUD() }}
+
+  // ---------- NEW: Minesweeper (simple) ----------
+  class Mines extends BaseGame{static id='mines';static title='Minesweeper';static sub='Find safe cells';init(){this.rows=9;this.cols=12;this.count=18;this.wid=this.cols;this.hei=this.rows;this.grid=Array(this.rows).fill(0).map(()=>Array(this.cols).fill(0));this.revealed=Array(this.rows).fill(0).map(()=>Array(this.cols).fill(false));this.flags=Array(this.rows).fill(0).map(()=>Array(this.cols).fill(false));this.placeBombs();this.score=0}
+    placeBombs(){let put=0;while(put<this.count){const r=rand(0,this.rows-1),c=rand(0,this.cols-1);if(this.grid[r][c]==='B') continue;this.grid[r][c]='B';put++;}for(let r=0;r<this.rows;r++)for(let c=0;c<this.cols;c++){if(this.grid[r][c]=='B') continue;let n=0;for(let dr=-1;dr<=1;dr++)for(let dc=-1;dc<=1;dc++){const rr=r+dr,cc=c+dc;if(rr>=0&&rr<this.rows&&cc>=0&&cc<this.cols&&this.grid[rr][cc]==='B') n++;}this.grid[r][c]=n}}
+    click(x,y){const size=Math.min(this.w,this.h)*0.85;const x0=(this.w-size)/2;const y0=(this.h-size)/2;const cell=size/this.cols;const cx=Math.floor((x-x0)/cell);const cy=Math.floor((y-y0)/cell);if(cx<0||cy<0||cx>=this.cols||cy>=this.rows) return; if(this.grid[cy][cx]==='B'){ this.revealed[cy][cx]=true; this.pause(); return} this.flood(cy,cx); this.render() }
+    flood(r,c){if(r<0||c<0||r>=this.rows||c>=this.cols) return; if(this.revealed[r][c]) return; this.revealed[r][c]=true; if(this.grid[r][c]===0){for(let dr=-1;dr<=1;dr++)for(let dc=-1;dc<=1;dc++) this.flood(r+dr,c+dc)} }
+    render(){const c=this.ctx; c.clearRect(0,0,this.w,this.h); c.fillStyle='#071024'; c.fillRect(0,0,this.w,this.h); const size=Math.min(this.w,this.h)*0.85; const x0=(this.w-size)/2; const y0=(this.h-size)/2; const cell=size/this.cols; c.font='16px system-ui'; c.textAlign='center'; c.textBaseline='middle'; for(let r=0;r<this.rows;r++)for(let col=0;col<this.cols;col++){const x=x0+col*cell,y=y0+r*cell; c.fillStyle=this.revealed[r][col]?'#101528':'#142033'; c.fillRect(x+2,y+2,cell-4,cell-4); if(this.revealed[r][col]){const v=this.grid[r][col]; if(v!=='B'&&v!==0){c.fillStyle='#e8ecf8'; c.fillText(v,x+cell/2,y+cell/2)} if(v==='B'){c.fillStyle='#ff5c7a'; c.fillRect(x+6,y+6,cell-12,cell-12)}} } this.drawHUD() }
+  }
+
+  // ---------- Template ----------
+  class TemplateGame extends BaseGame{static id='template';static title='TemplateGame';static sub='Copy to add more';init(){this.t=0}update(dt){if(!this.running) return;this.t+=dt;const c=this.ctx;c.clearRect(0,0,this.w,this.h);c.fillStyle='#071024';c.fillRect(0,0,this.w,this.h);c.fillStyle='#e8ecf8';c.font='20px system-ui';c.fillText(`Your game ticks: ${this.t.toFixed(2)}s`,20,40);this.drawHUD()}}
+
+  // ---------- registry (now with extra games) ----------
+  const GAMES_REGISTRY=[Snake,G2048,Pong,TTT,Flappy,Breakout,Memory,Mines/*, TemplateGame */];
+
+  // ---------- app shell ----------
+  const canvas=document.getElementById('screen'); const ctx=canvas.getContext('2d'); let GAME=null; let currentCls=null; let last=now();
+  function loop(){const t=now();const dt=(t-last)/1000;last=t;if(GAME){GAME.update(dt)}requestAnimationFrame(loop)}loop();
+
+  const list=document.getElementById('gameList'); function renderList(filter=''){list.innerHTML='';const items=GAMES_REGISTRY.filter(g=>(g.title+g.sub).toLowerCase().includes(filter.toLowerCase()));items.forEach(cls=>{const btn=document.createElement('button');btn.className='game-btn';btn.dataset.id=cls.id;btn.innerHTML=`<div style="text-align:left"><div style="font-weight:700">${cls.title}</div><div style="font-size:12px;color:#aab1c6">${cls.sub}</div></div><div style="font-size:12px;color:#aab1c6">Hi: ${storage.get('hi_'+cls.id,0)}</div>`;btn.onclick=()=>selectGame(cls,btn);list.appendChild(btn)})}
+  renderList(); document.getElementById('filter').addEventListener('input',e=>renderList(e.target.value));
+
+  function selectGame(cls,el){[...document.querySelectorAll('.game-btn')].forEach(b=>b.style.outline=''); if(el) el.style.outline='3px solid #272f5c'; if(GAME) GAME.destroy(); currentCls=cls; GAME=new cls(ctx,canvas.width,canvas.height); GAME.init(); status(`Loaded: ${cls.title}`); updateHi() }
+  function status(msg){document.getElementById('status').textContent=msg} function updateHi(){document.getElementById('hi').textContent=`Hi‑Score: ${GAME?.hiscore ?? '—'}`}
+
+  document.getElementById('btnStart').onclick=()=>{ if(!currentCls){status('Pick a game') ; return} GAME.start(); status('Running') }
+  document.getElementById('btnPause').onclick=()=>{ if(!GAME) return; GAME.pause(); status('Paused'); updateHi() }
+  document.getElementById('btnReset').onclick=()=>{ if(!GAME) return; GAME.reset(); status('Reset') }
+  window.addEventListener('keydown',e=>{ if(GAME) GAME.keydown(e) }); window.addEventListener('keyup',e=>{ if(GAME) GAME.keyup(e) }); canvas.addEventListener('mousedown',e=>{ if(!GAME) return; const r=canvas.getBoundingClientRect(); const x=e.clientX-r.left, y=e.clientY-r.top; GAME.click(x,y) });
+  selectGame(Snake);
+
+  // ---------- Make this a PWA (single-file): create manifest + service worker via blobs ----------
+  (function registerPWA(){try{
+    const manifest={name:'Offline Arcade',short_name:'Arcade',start_url:'.',display:'standalone',background_color:'#0f1220',theme_color:'#0f1220',icons:[{src:'icon-192.png',sizes:'192x192',type:'image/png'},{src:'icon-512.png',sizes:'512x512',type:'image/png'}]};
+    const manBlob=new Blob([JSON.stringify(manifest)],{type:'application/json'}); const manURL=URL.createObjectURL(manBlob);
+    let link=document.querySelector('link[rel="manifest"]'); if(!link){link=document.createElement('link');link.rel='manifest';document.head.appendChild(link)} link.href=manURL;
+    // service worker (basic offline caching)
+    const sw = `self.addEventListener('install',e=>{self.skipWaiting();e.waitUntil(caches.open('arcade-v1').then(c=>c.addAll(['./'])))});self.addEventListener('fetch',e=>{e.respondWith(caches.match(e.request).then(r=>r||fetch(e.request)))});`;
+    const swURL=URL.createObjectURL(new Blob([sw],{type:'application/javascript'})); if('serviceWorker' in navigator){navigator.serviceWorker.register(swURL).catch(()=>{/* ignore */})}
+  }catch(err){console.warn('PWA registration failed',err)}})();
+
+  // ---------- Packaging guide (human-readable instructions bundled inside app) ----------
+  // The file is intentionally single-file and installable. Below are quick steps to make an Android APK.
+  // Option 1 — Bubblewrap (Trusted Web Activity) [recommended]
+  // 1) Install node & Java 11+, Android SDK, and bubblewrap: npm install -g @bubblewrap/cli
+  // 2) Run: bubblewrap init --manifest=https://your-hosted-url/ (or point to local file with a tiny static server)
+  // 3) bubblewrap build && bubblewrap sign (follow prompts). This produces an .apk/.aab you can submit to Play Store.
+  // Option 2 — Capacitor (Ionic)
+  // 1) npm init @capacitor/app, copy this index.html to the web/ folder, then npx cap add android; npx cap open android
+  // 2) Build inside Android Studio and generate signed APK.
+  // Option 3 — Cordova (older)
+  // 1) cordova create arcade && cordova platform add android, copy file into www/, cordova build android
+  // Notes: For TWA you want a hosted URL (even a tiny GitHub Pages) because Play Store reviews PWAs that are reachable.
+
+  </script>
+</body>
+</html>
